@@ -1,17 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
 block_cipher = None
 
-from PyInstaller.utils.hooks import collect_submodules
-
-hidden_imports = collect_submodules('PySide6')
-hidden_imports += ['PySide6.QtWidgets', 'PySide6.QtGui', 'PySide6.QtCore']
+hidden_imports = [
+    'PySide6.QtCore',
+    'PySide6.QtGui', 
+    'PySide6.QtWidgets',
+]
 
 a = Analysis(
     ['main.py'],
     pathex=['.'],
     binaries=[],
-    datas=[],
+    datas=[('assets', 'assets')],
     hiddenimports=hidden_imports,
     hookspath=[],
     hooksconfig={},
