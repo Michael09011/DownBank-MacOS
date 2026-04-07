@@ -24,14 +24,31 @@ class DownloadThread(QThread):
     progress = Signal(int)
     finished = Signal(str)
     error = Signal(str)
+    formats_fetched = Signal(list)  # Signal to emit available formats
 
-    def __init__(self, url: str, target_folder: str, format_option: str, audio_only: bool, subtitles: bool):
+    def __init__(self, url: str, target_folder: str, format_id: str, audio_only: bool, subtitles: bool, subtitle_lang: str):
         super().__init__()
         self.url = url
         self.target_folder = target_folder
-        self.format_option = format_option
+        self.format_id = format_id
         self.audio_only = audio_only
         self.subtitles = subtitles
+        self.subtitle_lang = subtitle_lang
+
+    def fetch_formats(self):
+        try:
+            with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+                info = ydl.extract_info(self.url, download=False)
+                formats = []
+                for f in info.get('formats', []):
+                    if f.get('format_note') and f.get('ext') in ['mp4', 'webm', 'm4a']:
+                        formats.append({
+                            'id': f['format_id'],
+                            'desc': f"{f.get('format_note', '')} - {f.get('ext', '')} - {f.get('resolution', '')}"
+                        })
+                self.formats_fetched.emit(formats)
+        except Exception as exc:
+            self.error.emit(f"포맷 가져오기 실패: {str(exc)}")
 
     def run(self):
         try:
@@ -54,12 +71,12 @@ class DownloadThread(QThread):
                     }
                 ]
             else:
-                ydl_opts['format'] = self._get_format_option(self.format_option)
+                ydl_opts['format'] = self.format_id
 
             if self.subtitles:
                 ydl_opts['writesubtitles'] = True
                 ydl_opts['writeautomaticsub'] = True
-                ydl_opts['subtitleslangs'] = ['ko']
+                ydl_opts['subtitleslangs'] = [self.subtitle_lang]
                 ydl_opts['subtitlesformat'] = 'best'
 
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -69,36 +86,18 @@ class DownloadThread(QThread):
         except Exception as exc:
             self.error.emit(str(exc))
 
-    def _progress_hook(self, status):
-        if status.get('status') == 'downloading':
-            total_bytes = status.get('total_bytes') or status.get('total_bytes_estimate') or 0
-            downloaded_bytes = status.get('downloaded_bytes') or 0
-            if total_bytes > 0:
-                percent = int(downloaded_bytes * 100 / total_bytes)
-                self.progress.emit(percent)
-
-    def _get_format_option(self, option: str) -> str:
-        if option == '최고 화질':
-            return 'bestvideo+bestaudio/best'
-        if option == '1080p':
-            return 'bestvideo[height<=1080]+bestaudio/best'
-        if option == '720p':
-            return 'bestvideo[height<=720]+bestaudio/best'
-        if option == '480p':
-            return 'bestvideo[height<=480]+bestaudio/best'
-        if option == '360p':
-            return 'bestvideo[height<=360]+bestaudio/best'
-        return 'bestvideo+bestaudio/best'
-
 
 class DownBankApp(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle('DownBank')
-        self.setFixedSize(520, 320)
+        self.setFixedSize(600, 380)  # Increased size for new elements
 
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText('다운로드할 URL을 입력하세요')
+
+        self.fetch_formats_button = QPushButton('포맷 가져오기')
+        self.fetch_formats_button.clicked.connect(self.fetch_formats)
 
         self.folder_input = QLineEdit(str(Path.home()))
         self.folder_input.setReadOnly(True)
@@ -106,13 +105,18 @@ class DownBankApp(QWidget):
         self.choose_button = QPushButton('폴더 선택')
         self.choose_button.clicked.connect(self.choose_folder)
 
-        self.quality_combo = QComboBox()
-        self.quality_combo.addItems(['최고 화질', '1080p', '720p', '480p', '360p'])
+        self.format_combo = QComboBox()
+        self.format_combo.setEnabled(False)  # Enable after fetching formats
 
         self.audio_checkbox = QCheckBox('MP3로 다운로드')
         self.audio_checkbox.toggled.connect(self.on_audio_toggled)
 
         self.subtitle_checkbox = QCheckBox('자막 포함')
+        self.subtitle_checkbox.toggled.connect(self.on_subtitle_toggled)
+
+        self.subtitle_lang_combo = QComboBox()
+        self.subtitle_lang_combo.addItems(['ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'it', 'pt', 'ru'])
+        self.subtitle_lang_combo.setEnabled(False)  # Enable when subtitles checked
 
         self.download_button = QPushButton('다운로드 시작')
         self.download_button.clicked.connect(self.start_download)
@@ -120,24 +124,30 @@ class DownBankApp(QWidget):
         self.progress_bar = QProgressBar()
         self.progress_bar.setValue(0)
 
-        url_layout = QVBoxLayout()
+        url_layout = QHBoxLayout()
         url_layout.addWidget(QLabel('URL'))
         url_layout.addWidget(self.url_input)
+        url_layout.addWidget(self.fetch_formats_button)
 
         folder_layout = QHBoxLayout()
         folder_layout.addWidget(self.folder_input)
         folder_layout.addWidget(self.choose_button)
 
+        format_layout = QHBoxLayout()
+        format_layout.addWidget(QLabel('화질 선택:'))
+        format_layout.addWidget(self.format_combo)
+
         options_layout = QHBoxLayout()
-        options_layout.addWidget(QLabel('화질 선택:'))
-        options_layout.addWidget(self.quality_combo)
         options_layout.addWidget(self.audio_checkbox)
         options_layout.addWidget(self.subtitle_checkbox)
+        options_layout.addWidget(QLabel('자막 언어:'))
+        options_layout.addWidget(self.subtitle_lang_combo)
 
         main_layout = QVBoxLayout(self)
         main_layout.addLayout(url_layout)
         main_layout.addWidget(QLabel('저장 위치'))
         main_layout.addLayout(folder_layout)
+        main_layout.addLayout(format_layout)
         main_layout.addLayout(options_layout)
         main_layout.addWidget(self.download_button)
         main_layout.addWidget(self.progress_bar)
@@ -150,14 +160,41 @@ class DownBankApp(QWidget):
             self.folder_input.setText(folder)
 
     def on_audio_toggled(self, checked: bool):
-        self.quality_combo.setEnabled(not checked)
+        self.format_combo.setEnabled(not checked)
+
+    def on_subtitle_toggled(self, checked: bool):
+        self.subtitle_lang_combo.setEnabled(checked)
+
+    def fetch_formats(self):
+        url = self.url_input.text().strip()
+        if not url:
+            QMessageBox.warning(self, '오류', 'URL을 입력하세요.')
+            return
+
+        self.fetch_formats_button.setEnabled(False)
+        self.download_thread = DownloadThread(url, '', '', False, False, '')
+        self.download_thread.formats_fetched.connect(self.on_formats_fetched)
+        self.download_thread.error.connect(self.on_fetch_error)
+        self.download_thread.fetch_formats()
+
+    def on_formats_fetched(self, formats):
+        self.format_combo.clear()
+        for fmt in formats:
+            self.format_combo.addItem(fmt['desc'], fmt['id'])
+        self.format_combo.setEnabled(True)
+        self.fetch_formats_button.setEnabled(True)
+
+    def on_fetch_error(self, message: str):
+        self.fetch_formats_button.setEnabled(True)
+        QMessageBox.critical(self, '오류', message)
 
     def start_download(self):
         url = self.url_input.text().strip()
         folder = self.folder_input.text().strip()
-        quality = self.quality_combo.currentText()
+        format_id = self.format_combo.currentData()
         audio_only = self.audio_checkbox.isChecked()
         subtitles = self.subtitle_checkbox.isChecked()
+        subtitle_lang = self.subtitle_lang_combo.currentText() if subtitles else ''
 
         if not url:
             QMessageBox.warning(self, '오류', 'URL을 입력하세요.')
@@ -167,10 +204,14 @@ class DownBankApp(QWidget):
             QMessageBox.warning(self, '오류', '유효한 저장 폴더를 선택하세요.')
             return
 
+        if not audio_only and not format_id:
+            QMessageBox.warning(self, '오류', '화질을 선택하세요.')
+            return
+
         self.download_button.setEnabled(False)
         self.progress_bar.setValue(0)
 
-        self.download_thread = DownloadThread(url, folder, quality, audio_only, subtitles)
+        self.download_thread = DownloadThread(url, folder, format_id, audio_only, subtitles, subtitle_lang)
         self.download_thread.progress.connect(self.progress_bar.setValue)
         self.download_thread.finished.connect(self.on_finished)
         self.download_thread.error.connect(self.on_error)
