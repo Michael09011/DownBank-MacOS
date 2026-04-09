@@ -1,5 +1,7 @@
 import os
 import sys
+import json
+import shutil
 from pathlib import Path
 
 import yt_dlp
@@ -35,13 +37,44 @@ class DownloadThread(QThread):
         self.subtitles = subtitles
         self.subtitle_lang = subtitle_lang
 
+    def _progress_hook(self, d):
+        if d.get('status') == 'downloading':
+            total_bytes = d.get('total_bytes') or d.get('total_bytes_estimate')
+            downloaded_bytes = d.get('downloaded_bytes', 0)
+            if total_bytes and downloaded_bytes is not None:
+                try:
+                    progress = int(downloaded_bytes / total_bytes * 100)
+                except ZeroDivisionError:
+                    progress = 0
+                self.progress.emit(min(max(progress, 0), 100))
+
+    def _find_ffmpeg_directory(self):
+        ffmpeg = shutil.which('ffmpeg')
+        ffprobe = shutil.which('ffprobe')
+        if ffmpeg and ffprobe:
+            return os.path.dirname(ffmpeg)
+
+        common_dirs = [
+            '/opt/homebrew/bin',
+            '/usr/local/bin',
+            '/usr/bin',
+            '/usr/local/opt/ffmpeg/bin',
+        ]
+        for base in common_dirs:
+            ffmpeg_path = os.path.join(base, 'ffmpeg')
+            ffprobe_path = os.path.join(base, 'ffprobe')
+            if os.path.isfile(ffmpeg_path) and os.access(ffmpeg_path, os.X_OK) and os.path.isfile(ffprobe_path) and os.access(ffprobe_path, os.X_OK):
+                return base
+        return None
+
     def fetch_formats(self):
         try:
             with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
                 info = ydl.extract_info(self.url, download=False)
                 formats = []
                 for f in info.get('formats', []):
-                    if f.get('format_note') and f.get('ext') in ['mp4', 'webm', 'm4a']:
+                    # mp4 포맷만 허용
+                    if f.get('format_note') and f.get('ext') == 'mp4':
                         formats.append({
                             'id': f['format_id'],
                             'desc': f"{f.get('format_note', '')} - {f.get('ext', '')} - {f.get('resolution', '')}"
@@ -62,6 +95,12 @@ class DownloadThread(QThread):
             }
 
             if self.audio_only:
+                ffmpeg_dir = self._find_ffmpeg_directory()
+                if not ffmpeg_dir:
+                    raise EnvironmentError(
+                        'ffprobe와 ffmpeg를 찾을 수 없습니다. Homebrew로 설치하거나 ffmpeg/ffprobe가 포함된 디렉터리를 PATH에 추가하세요.'
+                    )
+                ydl_opts['ffmpeg_location'] = ffmpeg_dir
                 ydl_opts['format'] = 'bestaudio/best'
                 ydl_opts['postprocessors'] = [
                     {
@@ -71,7 +110,16 @@ class DownloadThread(QThread):
                     }
                 ]
             else:
-                ydl_opts['format'] = self.format_id
+                # 선택한 비디오 포맷과 최고 품질 오디오를 결합
+                # mp4로만 출력되도록 설정
+                ffmpeg_dir = self._find_ffmpeg_directory()
+                if ffmpeg_dir:
+                    ydl_opts['ffmpeg_location'] = ffmpeg_dir
+                ydl_opts['merge_output_format'] = 'mp4'
+                if self.format_id:
+                    ydl_opts['format'] = f"{self.format_id}+bestaudio/best"
+                else:
+                    ydl_opts['format'] = 'bestvideo[ext=mp4]+bestaudio/best[ext=m4a]/best[ext=mp4]'
 
             if self.subtitles:
                 ydl_opts['writesubtitles'] = True
@@ -88,6 +136,8 @@ class DownloadThread(QThread):
 
 
 class DownBankApp(QWidget):
+    CONFIG_PATH = Path.home() / '.downbank_config.json'
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle('DownBank')
@@ -124,6 +174,8 @@ class DownBankApp(QWidget):
         self.progress_bar = QProgressBar()
         self.progress_bar.setValue(0)
 
+        self.load_settings()
+
         url_layout = QHBoxLayout()
         url_layout.addWidget(QLabel('URL'))
         url_layout.addWidget(self.url_input)
@@ -158,6 +210,28 @@ class DownBankApp(QWidget):
         folder = QFileDialog.getExistingDirectory(self, '저장 폴더 선택', self.folder_input.text())
         if folder:
             self.folder_input.setText(folder)
+            self.save_settings()
+
+    def load_settings(self):
+        try:
+            if self.CONFIG_PATH.exists():
+                with open(self.CONFIG_PATH, 'r', encoding='utf-8') as config_file:
+                    data = json.load(config_file)
+                folder = data.get('download_folder', str(Path.home()))
+                if os.path.isdir(folder):
+                    self.folder_input.setText(folder)
+        except Exception:
+            pass
+
+    def save_settings(self):
+        try:
+            data = {
+                'download_folder': self.folder_input.text().strip() or str(Path.home())
+            }
+            with open(self.CONFIG_PATH, 'w', encoding='utf-8') as config_file:
+                json.dump(data, config_file, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
 
     def on_audio_toggled(self, checked: bool):
         self.format_combo.setEnabled(not checked)

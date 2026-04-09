@@ -1,6 +1,6 @@
 # DownBank GUI 앱
 
-macOS에서 실행할 수 있는 DownBank GUI 앱입니다. 영상 다운로드, 오디오(mp3) 다운로드, 화질 선택, 자막 다운로드, 진행 표시줄을 지원합니다.
+macOS에서 실행할 수 있는 DownBank GUI 앱입니다. 사용자가 입력한 URL에서 영상 또는 오디오를 다운로드하고, 화질 선택과 자막 저장을 지원합니다.
 
 ## 설치
 
@@ -19,32 +19,22 @@ pip install -r requirements.txt
 python main.py
 ```
 
-## 기능
+## 주요 기능
 
-- 유튜브 및 다양한 플랫폼 지원 (Vimeo, TikTok, Instagram 등 yt-dlp 지원 플랫폼)
-- 배치 다운로드: 여러 URL을 동시에 큐에 추가
-- 다운로드 큐: 순차적 다운로드 처리
-- 다운로드 히스토리: 이전 다운로드 기록 저장 및 재접근
-- 고급 다운로드 옵션: 동시 다운로드 수 조절, 속도 제한, 프록시 지원
-- 설정 저장: 언어, 테마, 기본 폴더 등 설정 자동 저장
-- 사용자 프로필: 여러 사용자 설정 저장 및 전환
-- 설정 백업/복원: 설정과 프로필 백업 및 복원
-- 업데이트 확인: 앱 버전 확인 기능
-- 드래그 앤 드롭 URL 입력 (텍스트 에디터 지원)
-- 영상 포맷/화질 선택
-- 오디오만 다운로드(mp3 변환)
-- 자막 다운로드 및 언어 선택
+- `URL` 입력 후 다운로드
+- `포맷 가져오기`로 비디오 포맷 선택
+- `다운로드 경로` 선택 및 설정 저장
+- `MP3로 다운로드` 선택 시 오디오만 MP3로 변환
+- `자막 포함` 선택 시 선택 언어 자막 다운로드
 - 다운로드 진행률 표시
-- 시스템 트레이 지원 (백그라운드 실행)
-- 다크 모드 테마
-- 키보드 단축키 (Ctrl+L: URL 포커스, Ctrl+D: 다운로드, Ctrl+S: 설정)
-- 다운로드 완료 알림
-- 다국어 지원 (한국어, 영어, 일본어, 중국어, 대만어, 프랑스어, 독일어)
-- macOS 앱 번들(예: PyInstaller)로 패키징 가능
+
+## 설정 저장
+
+앱은 선택한 다운로드 폴더를 `~/.downbank_config.json`에 저장합니다. 앱을 다시 실행하면 마지막 선택한 저장 폴더가 자동 복원됩니다.
 
 ## macOS 앱 번들 만들기
 
-PyInstaller spec 파일을 사용하여 `.app` 형태로 빌드할 수 있습니다. 앱은 커스텀 아이콘을 포함합니다.
+PyInstaller spec 파일을 사용하여 `.app` 형태로 빌드할 수 있습니다.
 
 1. 아이콘 생성:
 ```bash
@@ -57,21 +47,14 @@ chmod +x build_app.sh
 ./build_app.sh
 ```
 
-빌드된 앱은 `dist/DownBank.app`에 생성됩니다. 더블클릭하여 실행할 수 있습니다.
+빌드된 앱은 `dist/DownBank.app`과 `dist/DownBank-Installer.dmg`에 생성됩니다.
 
-또는 수동으로 빌드하려면:
-```bash
-python3 -m PyInstaller --noconfirm --clean DownBank.spec
-```
+## 빌드 주의사항
 
-```bash
-pip install pyinstaller
-python3 -m PyInstaller --noconfirm --clean DownBank.spec
-```
-
-생성된 앱은 `dist/DownBank.app` 경로에 생성됩니다.
+- `build_app.sh`는 `zsh`에서 실행되며, `dist/DownBank-Installer.dmg`를 생성합니다.
+- `ffmpeg`가 필요합니다. MP3 변환 기능을 사용하려면 Homebrew 등으로 `ffmpeg`를 설치하세요.
 
 ## 주의
 
-- mp3 변환 기능을 사용하려면 `ffmpeg`가 설치되어 있어야 합니다.
-- 일부 유튜브 영상은 다운로드가 제한될 수 있습니다.
+- 일부 플랫폼의 영상은 다운로드가 제한될 수 있습니다.
+- `yt-dlp`가 지원하는 플랫폼에서만 작동합니다.
