@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 ICONSET_DIR = Path("assets/DownBank.iconset")
 ICNS_FILE = Path("assets/DownBank.icns")
@@ -29,66 +29,75 @@ GRADIENT_LIGHT = (88, 186, 255)
 GRADIENT_DARK = (0, 45, 158)
 
 
-def draw_icon(size: int) -> Image.Image:
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
+def _rounded_rect(draw: ImageDraw.ImageDraw, box, radius, fill, outline=None, width=1):
+    x0, y0, x1, y1 = box
+    draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
 
+
+def draw_icon(size: int) -> Image.Image:
+    corner_radius = int(size * 0.28)
+    padding = int(size * 0.05)
+    bg_box = [padding, padding, size - padding, size - padding]
+
+    base = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    base_draw = ImageDraw.Draw(base)
+
+    # Gradient background with rounded masking
+    gradient = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    gradient_draw = ImageDraw.Draw(gradient)
     for y in range(size):
         t = y / (size - 1)
         r = int(GRADIENT_LIGHT[0] * (1 - t) + GRADIENT_DARK[0] * t)
         g = int(GRADIENT_LIGHT[1] * (1 - t) + GRADIENT_DARK[1] * t)
         b = int(GRADIENT_LIGHT[2] * (1 - t) + GRADIENT_DARK[2] * t)
-        draw.line([(0, y), (size, y)], fill=(r, g, b))
+        gradient_draw.line([(0, y), (size, y)], fill=(r, g, b))
 
-    shadow_color = (0, 0, 0, 80)
-    draw.ellipse(
-        [
-            size * 0.08,
-            size * 0.08,
-            size * 0.92,
-            size * 0.92,
-        ],
-        fill=shadow_color,
-    )
+    mask = Image.new("L", (size, size), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    mask_draw.rounded_rectangle(bg_box, radius=corner_radius, fill=255)
 
-    circle_size = size * 0.8
+    base = Image.composite(gradient, base, mask)
+
+    # Soft translucent overlay within rounded shape
+    overlay = Image.new("RGBA", (size, size), (255, 255, 255, 0))
+    overlay_draw = ImageDraw.Draw(overlay)
+    overlay_draw.rounded_rectangle(bg_box, radius=corner_radius, fill=(255, 255, 255, 18))
+    overlay = overlay.filter(ImageFilter.GaussianBlur(radius=size * 0.015))
+    base = Image.alpha_composite(base, overlay)
+    draw = ImageDraw.Draw(base)
+
+    # Centered glowing circle symbol
+    center_x = size / 2
+    center_y = size / 2
+    circle_size = size * 0.45
     circle_box = [
-        (size - circle_size) / 2,
-        (size - circle_size) / 2,
-        (size + circle_size) / 2,
-        (size + circle_size) / 2,
+        center_x - circle_size / 2,
+        center_y - circle_size / 2,
+        center_x + circle_size / 2,
+        center_y + circle_size / 2,
     ]
     draw.ellipse(circle_box, fill=(255, 255, 255, 230))
 
-    arrow_width = size * 0.25
-    arrow_height = size * 0.28
-    arrow_x = size / 2
-    arrow_y = size * 0.32
-    triangle = [
-        (arrow_x - arrow_width * 0.6, arrow_y),
-        (arrow_x + arrow_width * 0.6, arrow_y),
-        (arrow_x, arrow_y + arrow_height),
+    # Red YouTube-style play triangle
+    play_color = (230, 45, 55, 255)
+    play_width = circle_size * 0.45
+    play_height = circle_size * 0.45
+    play_points = [
+        (center_x - play_width * 0.2, center_y - play_height * 0.5),
+        (center_x - play_width * 0.2, center_y + play_height * 0.5),
+        (center_x + play_width * 0.35, center_y),
     ]
+    draw.polygon(play_points, fill=play_color)
 
-    stem_top = (arrow_x - arrow_width * 0.15, arrow_y + arrow_height * 0.2)
-    stem_bottom = (arrow_x + arrow_width * 0.15, arrow_y + arrow_height + size * 0.08)
-    draw.polygon(triangle, fill=(17, 113, 255))
-    draw.rectangle([stem_top, stem_bottom], fill=(17, 113, 255))
+    # Top highlight ellipse
+    highlight = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    highlight_draw = ImageDraw.Draw(highlight)
+    highlight_box = [padding * 1.5, padding * 1.5, size - padding * 1.5, size * 0.45]
+    highlight_draw.ellipse(highlight_box, fill=(255, 255, 255, 60))
+    highlight = highlight.filter(ImageFilter.GaussianBlur(radius=size * 0.03))
+    base = Image.alpha_composite(base, highlight)
 
-    # Add a file icon below the arrow
-    file_width = size * 0.4
-    file_height = size * 0.25
-    file_x = size / 2 - file_width / 2
-    file_y = size * 0.65
-    file_box = [file_x, file_y, file_x + file_width, file_y + file_height]
-    draw.rectangle(file_box, fill=(255, 255, 255), outline=(17, 113, 255), width=int(size * 0.02))
-
-    # Add a small fold to make it look like a file
-    fold_size = size * 0.08
-    fold_box = [file_x + file_width - fold_size, file_y, file_x + file_width, file_y + fold_size]
-    draw.rectangle(fold_box, fill=(17, 113, 255))
-
-    return image
+    return base
 
 
 def generate_iconset():

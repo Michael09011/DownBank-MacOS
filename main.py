@@ -72,12 +72,20 @@ class DownloadThread(QThread):
             with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
                 info = ydl.extract_info(self.url, download=False)
                 formats = []
+                seen_formats = set()
+                seen_descriptions = set()
                 for f in info.get('formats', []):
                     # mp4 포맷만 허용
                     if f.get('format_note') and f.get('ext') == 'mp4':
+                        format_id = str(f.get('format_id'))
+                        desc = f"{f.get('format_note', '').strip()} - {f.get('ext', '').strip()} - {f.get('resolution', '').strip()}"
+                        if format_id in seen_formats or desc in seen_descriptions:
+                            continue
+                        seen_formats.add(format_id)
+                        seen_descriptions.add(desc)
                         formats.append({
-                            'id': f['format_id'],
-                            'desc': f"{f.get('format_note', '')} - {f.get('ext', '')} - {f.get('resolution', '')}"
+                            'id': format_id,
+                            'desc': desc
                         })
                 self.formats_fetched.emit(formats)
         except Exception as exc:
